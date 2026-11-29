@@ -137,6 +137,10 @@ const psl6CareerPlayerFrozenStats = {
   johanito: [4, 3, 0, 1]
 };
 
+const psl6CareerPlayerTransfers = {
+  akridas: { from: "Lampater", to: "Spasmena Mila", effectiveAt: "2026-11-29T13:26" }
+};
+
 const psl6CareerFixtures = [
   ["EX7T", "Midi Kidz"], ["Hornets", "BADiles"], ["Team Till Death", "Volos Drummers"],
   ["BADiles", "EX7T"], ["Volos Drummers", "Midi Kidz"], ["Team Till Death", "Hornets"],
@@ -249,29 +253,48 @@ function addPsl6CareerMatch(totals, psl6Teams, home, away, homeScore, awayScore,
   }
 }
 
-function addPsl6FixtureStats(totals, psl6Teams, fixtures, matchRecords, firstFixtureId) {
+function addPsl6FixtureStats(totals, player, fixtures, matchRecords, firstFixtureId) {
   fixtures.forEach(([home, away], index) => {
     const record = matchRecords[String(firstFixtureId + index)];
     if (!record || record.hs == null || record.as == null || record.hs === "" || record.as === "") return;
     const homeScore = Number(record.hs);
     const awayScore = Number(record.as);
     if (!Number.isFinite(homeScore) || !Number.isFinite(awayScore)) return;
-    addPsl6CareerMatch(totals, psl6Teams, home, away, homeScore, awayScore);
+    addPsl6CareerMatch(totals, getPsl6TeamsForMatch(player, record), home, away, homeScore, awayScore);
   });
 }
 
 function getPsl6Teams(player) {
+  const transfer = psl6CareerPlayerTransfers[player.id];
+  if (transfer) {
+    return new Set([
+      normalizeCareerTeamName(transfer.from),
+      normalizeCareerTeamName(transfer.to)
+    ]);
+  }
   return new Set((player.seasons || [])
     .filter(season => season.season === "PSL6")
     .map(season => normalizeCareerTeamName(season.team)));
+}
+
+function getPsl6TeamsForMatch(player, record) {
+  const transfer = psl6CareerPlayerTransfers[player.id];
+  if (!transfer) return getPsl6Teams(player);
+
+  const matchTime = Date.parse(record.date || "");
+  const transferTime = Date.parse(transfer.effectiveAt);
+  const team = Number.isFinite(matchTime) && matchTime > transferTime
+    ? transfer.to
+    : transfer.from;
+  return new Set([normalizeCareerTeamName(team)]);
 }
 
 function addPsl6CareerStats(totals, player, matchRecords) {
   const psl6Teams = getPsl6Teams(player);
   if (!psl6Teams.size) return;
 
-  addPsl6FixtureStats(totals, psl6Teams, psl6CareerFixtures, matchRecords, 1000);
-  addPsl6FixtureStats(totals, psl6Teams, psl6CareerLeagueFixtures, matchRecords, 2000);
+  addPsl6FixtureStats(totals, player, psl6CareerFixtures, matchRecords, 1000);
+  addPsl6FixtureStats(totals, player, psl6CareerLeagueFixtures, matchRecords, 2000);
 }
 
 function addPsl6CupCareerStats(totals, player, cupData) {
@@ -306,7 +329,7 @@ function addPsl6CupCareerStats(totals, player, cupData) {
         const homeScore = Number(result.hs);
         const awayScore = Number(result.as);
         if (Number.isFinite(homeScore) && Number.isFinite(awayScore)) {
-          addPsl6CareerMatch(totals, psl6Teams, home, away, homeScore, awayScore, winner);
+          addPsl6CareerMatch(totals, getPsl6TeamsForMatch(player, result), home, away, homeScore, awayScore, winner);
         }
       }
 

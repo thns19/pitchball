@@ -179,7 +179,8 @@ const players = [
       {season:"PSL3", team:"Aetoi", logo:"aetoi.png", detail:""},
       {season:"PSL4", team:"Y&Y", logo:"yy.png", detail:""},
       {season:"PSL5", team:"Y&Y", logo:"yy.png", detail:""},
-      {season:"PSL6", team:"Lampater", logo:"lpc.png", detail:""},
+      {season:"PSL6", team:"Lampater", logo:"lpc.png", detail:"Transferred to Spasmena Mila"},
+      {season:"PSL6", team:"Spasmena Mila", logo:"spasmena.png", detail:""},
     ],
     upcoming: null,
     description: "With his recent performances, Giannis Akridas is considered one of the best attackers the game has ever seen. Winning the PSL5 Cup with Y&Y has definitely made him a figure that won't be forgotten in the future."
