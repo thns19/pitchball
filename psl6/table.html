@@ -1726,7 +1726,19 @@ document.addEventListener('DOMContentLoaded',pslAuthInit);
 <div id="admin-edit-container"></div>
 
 <script>
-const PSL6_SQUADS = Object.fromEntries(Object.values(TEAMS).map(team => [team, []]));
+const PSL6_SQUADS = {};
+for (const [dataName, teamData] of Object.entries(window.PSL6_DATA?.teams || {})) {
+  const teamName = dataName === 'Oi Thryloi'
+    ? 'Thryloi'
+    : dataName === 'Golden Bullet'
+      ? 'Golden B.'
+      : dataName;
+  const players = typeof teamData.notes === 'string'
+    ? teamData.notes.split(',').map(player => player.trim()).filter(Boolean)
+    : [];
+  PSL6_SQUADS[teamName] = [...new Set([...(PSL6_SQUADS[teamName] || []), ...players])];
+  PSL6_SQUADS[dataName] = PSL6_SQUADS[teamName];
+}
 
 let adminEvents = [];
 let adminCurrentHome = '';
@@ -1834,8 +1846,16 @@ function openAdminMatchEdit() {
 }
 
 function getPlayerOpts(selectedPlayer) {
-  const allPlayers = [...(PSL6_SQUADS[adminCurrentHome]||[]), ...(PSL6_SQUADS[adminCurrentAway]||[])];
-  return `<option value="">-- Select Player --</option>` + allPlayers.map(p => `<option value="${p}" ${p===selectedPlayer?'selected':''}>${p}</option>`).join('');
+  const allPlayers = [...new Set([
+    ...(PSL6_SQUADS[adminCurrentHome] || []),
+    ...(PSL6_SQUADS[adminCurrentAway] || [])
+  ])];
+  if (selectedPlayer && !allPlayers.includes(selectedPlayer)) {
+    allPlayers.push(selectedPlayer);
+  }
+  return `<option value="">-- Select Player --</option>` + allPlayers.map(player =>
+    `<option value="${player}" ${player === selectedPlayer ? 'selected' : ''}>${player}</option>`
+  ).join('');
 }
 
 function getTeamOpts(selectedTeam) {
