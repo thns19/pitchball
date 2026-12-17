@@ -438,9 +438,8 @@ function renderFixtures() {
         : `<a class="fixture-preview-link" href="${matchUrl}">${tlogo(f.away)}${f.away}</a>`;
       const scoreDisplay = f.confirmed && hasResult && !f.inProgress
         ? (() => {
-            const matchId = f.id;
             const scoreEl = `<span style="font-weight:500;min-width:40px;text-align:center;" class="${f.confirmed?'confirmed':'projected'}">${f.hs}–${f.as}</span>`;
-            return `<a href="match.html?id=${matchId}" style="text-decoration:none;">${scoreEl}</a>`;
+            return `<a href="${matchUrl}" style="text-decoration:none;">${scoreEl}</a>`;
           })()
         : showWhatIfInputs
         ? `<input type="number" min="0" step="1" aria-label="${f.home} preview score" value="${previewHome}" onchange="updatePreviewScore(${f.id}, 'hs', this)">

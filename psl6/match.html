@@ -197,8 +197,8 @@
     <div class="nav"><a id="match-back-link" class="back" href="table.html">&larr; League table</a></div>
     <div id="match-content"></div>
     <div id="match-export-controls" class="match-export-controls" hidden>
-      <button class="match-export-button" type="button" onclick="exportCupMatch(false)">Export Match</button>
-      <button class="match-export-button" type="button" onclick="exportCupMatch(true)">Export Match + Chances</button>
+      <button class="match-export-button" type="button" onclick="exportMatch(false)">Export Match</button>
+      <button class="match-export-button" type="button" onclick="exportMatch(true)">Export Match + Chances</button>
     </div>
     <div id="comments-mount"></div>
   </main>
@@ -216,7 +216,7 @@ const TEAM_LOGOS = {
   'Warriors': 'logos/warriors.png', 'Niki Alimou': 'logos/alimou.png', 'Golden B.': 'logos/gb.png'
 };
 let dbCache = null;
-let currentCupExport = null;
+let currentMatchExport = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -233,7 +233,7 @@ async function getDb() {
   return dbCache;
 }
 function logoFor(team) {
-  const source = TEAM_LOGOS[team];
+  const source = window.PSL6_DATA?.logos?.[team] || TEAM_LOGOS[team];
   return source ? `<img class="match-team-logo" src="${source}" alt="${escapeHtml(team)} logo" onerror="this.style.display='none'">` : '';
 }
 function formatDate(value) {
@@ -429,7 +429,7 @@ function renderEvent(event, home, away) {
   const beneficiary = isOwnGoal ? (event.team === home ? away : home) : event.team;
   return `<div class="event-row"><div class="event-icon ${isOwnGoal ? 'icon-og' : 'icon-goal'}">${isOwnGoal ? 'OG' : 'G'}</div><div class="event-body"><div class="event-main"><strong>${escapeHtml(event.player || 'Unknown player')}</strong></div><div class="event-detail">${isOwnGoal ? `Own goal - point to ${escapeHtml(beneficiary || '')}` : `Goal - ${escapeHtml(event.team || '')}`}</div></div><div class="event-score">${escapeHtml(event.scoreline || '-')}</div></div>`;
 }
-function getCupPointScorer(event, home, away) {
+function getMatchPointScorer(event, home, away) {
   if (event.type === 'goal') {
     if (event.team === home) return true;
     if (event.team === away) return false;
@@ -440,15 +440,15 @@ function getCupPointScorer(event, home, away) {
   }
   return null;
 }
-function getCupExportRating(team) {
+function getMatchExportRating(team) {
   const data = window.PSL6_DATA;
-  const rating = data.cupRatings[team] || data.teams[team];
+  const rating = data.cupRatings[team] || getTeamProfile(team);
   if (rating) return rating.att * 0.35 + rating.def * 0.3 + rating.stm * 0.15 + rating.con * 0.2;
   const ratings = Object.values(data.teams);
   return ratings.reduce((total, entry) =>
     total + entry.att * 0.35 + entry.def * 0.3 + entry.stm * 0.15 + entry.con * 0.2, 0) / ratings.length;
 }
-function simulateCupWinChance(homeScore, awayScore, servingHome, homeRating, awayRating, target) {
+function simulateMatchWinChance(homeScore, awayScore, servingHome, homeRating, awayRating, target) {
   const simulationCount = 3000;
   let homeWins = 0;
   for (let simulation = 0; simulation < simulationCount; simulation++) {
@@ -467,29 +467,29 @@ function simulateCupWinChance(homeScore, awayScore, servingHome, homeRating, awa
   }
   return homeWins / simulationCount * 100;
 }
-function buildCupChanceTimeline() {
-  const {home, away, events, round} = currentCupExport;
+function buildMatchChanceTimeline() {
+  const {home, away, events, round} = currentMatchExport;
   const target = round.toLowerCase() === 'final' ? 7 : 5;
-  const homeRating = getCupExportRating(home);
-  const awayRating = getCupExportRating(away);
+  const homeRating = getMatchExportRating(home);
+  const awayRating = getMatchExportRating(away);
   let homeScore = 0;
   let awayScore = 0;
   const points = [];
   [...events].reverse().forEach(event => {
-    const homeScored = getCupPointScorer(event, home, away);
+    const homeScored = getMatchPointScorer(event, home, away);
     if (homeScored === null) return;
     if (homeScored) homeScore++;
     else awayScore++;
     points.push({
       homeScore,
       awayScore,
-      homeChance: simulateCupWinChance(homeScore, awayScore, homeScored, homeRating, awayRating, target)
+      homeChance: simulateMatchWinChance(homeScore, awayScore, homeScored, homeRating, awayRating, target)
     });
   });
   return points;
 }
 function exportMatchEventLabel(event, home, away) {
-  const scorer = getCupPointScorer(event, home, away);
+  const scorer = getMatchPointScorer(event, home, away);
   const score = event.scoreline ? ` · ${event.scoreline}` : '';
   if (event.type === 'sub') {
     return `Substitution · ${event.team || 'Team'} · ${event.player || 'Player in'}${event.playerOut ? ` for ${event.playerOut}` : ''}`;
@@ -524,7 +524,7 @@ function drawWrappedExportText(context, text, x, y, maxWidth, lineHeight) {
   lines.forEach((line, index) => context.fillText(line, x, y + index * lineHeight));
   return lines.length;
 }
-function drawCupChanceChart(context, points, home, away, top, width) {
+function drawMatchChanceChart(context, points, home, away, top, width) {
   const left = 100;
   const right = width - 72;
   const chartTop = top + 105;
@@ -620,8 +620,8 @@ function roundedExportRect(context, x, y, width, height, radius) {
   context.closePath();
   context.fill();
 }
-function cupExportLogoSource(team) {
-  const logo = window.PSL6_DATA.logos[team] || {
+function matchExportLogoSource(team) {
+  const logo = window.PSL6_DATA.logos[team] || TEAM_LOGOS[team] || {
     Sapioi: 'logos/sapioi.png',
     Kritsinia: 'logos/kritsinia.png'
   }[team];
@@ -640,8 +640,8 @@ function makeExportSafeImage(image) {
   context.getImageData(0, 0, 1, 1);
   return loadExportImage(canvas.toDataURL('image/png'));
 }
-async function loadCupExportLogo(team) {
-  const source = cupExportLogoSource(team);
+async function loadMatchExportLogo(team) {
+  const source = matchExportLogoSource(team);
   if (!source) return null;
   if (window.location.protocol === 'file:') return makeExportSafeImage(await loadExportImage(source));
   const response = await fetch(source, {mode: 'cors'});
@@ -654,19 +654,19 @@ async function loadCupExportLogo(team) {
     URL.revokeObjectURL(objectUrl);
   }
 }
-async function exportCupMatch(includeChances) {
-  if (!currentCupExport) {
-    alert('Cup match data is not available for export.');
+async function exportMatch(includeChances) {
+  if (!currentMatchExport) {
+    alert('Match data is not available for export.');
     return;
   }
   try {
-    const {id, home, away, round, match, events} = currentCupExport;
-    const points = includeChances ? buildCupChanceTimeline() : [];
+    const {id, home, away, round, competition, match, events} = currentMatchExport;
+    const points = includeChances ? buildMatchChanceTimeline() : [];
     if (!window.PSL_EXPORT_BACKGROUND_DATA) throw new Error('The export background did not load. Please reload the match page and try again.');
     const background = await loadExportImage(window.PSL_EXPORT_BACKGROUND_DATA);
     const [homeLogo, awayLogo] = await Promise.all([home, away].map(async team => {
       try {
-        return await loadCupExportLogo(team);
+        return await loadMatchExportLogo(team);
       } catch (error) {
         console.warn(`Unable to load the ${team} logo for the match export.`, error);
         return null;
@@ -717,7 +717,7 @@ async function exportCupMatch(includeChances) {
 
     context.fillStyle = '#9b3218';
     context.font = '700 17px Arial, sans-serif';
-    context.fillText(`PSL6 CUP  ·  ${round.toUpperCase()}`, padding, 58);
+    context.fillText(`${competition.toUpperCase()}  ·  ${round.toUpperCase()}`, padding, 58);
     context.fillStyle = '#30201a';
     context.font = '700 34px Arial, sans-serif';
     if (homeLogo) context.drawImage(homeLogo, padding, 100, 46, 46);
@@ -752,7 +752,7 @@ async function exportCupMatch(includeChances) {
       y += Math.max(eventRowGap, lineCount * eventLineHeight) + 18;
     });
 
-    if (includeChances) drawCupChanceChart(context, points, home, away, eventTop + eventBlockHeight + 28, width);
+    if (includeChances) drawMatchChanceChart(context, points, home, away, eventTop + eventBlockHeight + 28, width);
     context.getImageData(0, 0, 1, 1);
     try {
       canvas.toBlob(blob => {
@@ -771,8 +771,8 @@ async function exportCupMatch(includeChances) {
       throw new Error(`The match export image could not be saved: ${error.message || 'unknown error'}`);
     }
   } catch (error) {
-    console.error('Cup match export failed.', error);
-    alert(error.message || 'Unable to export this cup match.');
+    console.error('Match export failed.', error);
+    alert(error.message || 'Unable to export this match.');
   }
 }
 async function initMatch() {
@@ -783,10 +783,11 @@ async function initMatch() {
   const group = params.get('group') || 'Group stage';
   const md = params.get('md') || '-';
   const isCupMatch = params.get('cup') === '1';
+  const isLeagueMatch = params.get('competition') === 'league';
   const round = params.get('round') || group;
   const competition = isCupMatch
     ? 'PSL6 Cup'
-    : params.get('competition') === 'league'
+    : isLeagueMatch
       ? 'PSL6 League Phase'
       : 'PSL6 Group Stage';
   const content = document.getElementById('match-content');
@@ -807,8 +808,16 @@ async function initMatch() {
     const homeForm = isComplete ? '' : renderTeamForm(home, recentResults);
     const awayForm = isComplete ? '' : renderTeamForm(away, recentResults);
     const events = Array.isArray(match.events) ? match.events : [];
-    if (isCupMatch && hasFinalScore(match)) {
-      currentCupExport = {id, home, away, round, match, events};
+    if ((isCupMatch || isLeagueMatch) && hasFinalScore(match)) {
+      currentMatchExport = {
+        id,
+        home,
+        away,
+        round: isLeagueMatch ? `Matchday ${md}` : round,
+        competition,
+        match,
+        events
+      };
       document.getElementById('match-export-controls').hidden = false;
     }
     const counts = eventCounts(events, home);
