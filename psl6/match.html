@@ -69,6 +69,15 @@
   .chance-home { background: var(--cyan); }
   .chance-away { background: var(--purple); }
   .chance-note { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 9px 0 0; }
+  .match-odds-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 0 1rem 1rem; }
+  .match-odds-option { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 10px; min-width: 0; padding: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-soft); }
+  .match-odds-label { min-width: 0; color: var(--text); font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+  .match-odds-value { color: var(--cyan); font-size: 16px; font-weight: 700; }
+  .match-odds-probability { grid-column: 1 / -1; color: var(--muted); font-size: 10px; }
+  .total-points-calculator { margin: 0 1rem 1rem; padding-top: 1rem; border-top: 1px solid var(--border); }
+  .total-points-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; color: var(--text); font-size: 12px; font-weight: 600; }
+  .total-points-line input { width: 96px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; background: rgba(0, 0, 0, 0.25); color: var(--text); font: inherit; }
+  .total-points-line input:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
   .preview-team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 1rem; }
   .preview-team-panel { min-width: 0; padding: 11px; border: 1px solid var(--border); border-radius: 9px; background: var(--panel-soft); }
   .preview-team-heading { display: flex; align-items: center; gap: 7px; min-height: 30px; font-size: 12px; font-weight: 700; overflow-wrap: anywhere; }
@@ -189,6 +198,7 @@
     .match-team:first-child .match-form-tooltip { left: 0; transform: none; }
     .match-team:last-child .match-form-tooltip { left: auto; right: 0; transform: none; }
     .match-header.has-open-form-tooltip .match-meta { margin-top: 3rem; }
+    .match-odds-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -217,6 +227,7 @@ const TEAM_LOGOS = {
 };
 let dbCache = null;
 let currentMatchExport = null;
+let currentPreviewOdds = null;
 
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -369,12 +380,13 @@ function renderPlayersPanel(team) {
 function overallRating(team) {
   return team.att * 0.35 + team.def * 0.3 + team.stm * 0.15 + team.con * 0.2;
 }
-function estimateWinChances(homeName, awayName) {
+function estimateMatchOdds(homeName, awayName) {
   const home = getTeamProfile(homeName);
   const away = getTeamProfile(awayName);
   if (!home || !away) return null;
   const simulations = 10000;
   let homeWins = 0;
+  const totalPoints = [];
   const random = Math.random;
   for (let simulation = 0; simulation < simulations; simulation++) {
     let homeScore = 0, awayScore = 0, homeFatigue = 0, awayFatigue = 0;
@@ -395,16 +407,55 @@ function estimateWinChances(homeName, awayName) {
       if ((Math.max(homeScore, awayScore) >= 5 && Math.abs(homeScore - awayScore) >= 2) || rallies > 300) break;
     }
     if (homeScore > awayScore) homeWins++;
+    const matchPoints = homeScore + awayScore;
+    totalPoints[matchPoints] = (totalPoints[matchPoints] || 0) + 1;
   }
-  const homePercent = Math.round(homeWins / simulations * 100);
-  return {home: homePercent, away: 100 - homePercent};
+  return {homeWins, simulations, totalPoints};
+}
+function fairDecimalOdds(wins, simulations, pushes = 0) {
+  return wins > 0 ? ((simulations - pushes) / wins).toFixed(2) : '—';
+}
+function getDefaultTotalPointsLine(odds) {
+  const totalPoints = odds.totalPoints.reduce((sum, count, points) => sum + points * (count || 0), 0);
+  return Math.max(0.5, Math.floor(totalPoints / odds.simulations) + 0.5);
+}
+function renderTotalPointsOdds(odds, line) {
+  let overWins = 0;
+  let underWins = 0;
+  let pushes = 0;
+  odds.totalPoints.forEach((count, total) => {
+    if (!count) return;
+    if (total > line) overWins += count;
+    else if (total < line) underWins += count;
+    else pushes += count;
+  });
+  const lineLabel = Number(line).toFixed(1);
+  const overProbability = (overWins / odds.simulations * 100).toFixed(1);
+  const underProbability = (underWins / odds.simulations * 100).toFixed(1);
+  const pushProbability = (pushes / odds.simulations * 100).toFixed(1);
+  return `<div class="match-odds-option"><span class="match-odds-label">Over ${lineLabel}</span><strong class="match-odds-value">${fairDecimalOdds(overWins, odds.simulations, pushes)}</strong><small class="match-odds-probability">${overProbability}% simulated to finish over</small></div>
+    <div class="match-odds-option"><span class="match-odds-label">Under ${lineLabel}</span><strong class="match-odds-value">${fairDecimalOdds(underWins, odds.simulations, pushes)}</strong><small class="match-odds-probability">${underProbability}% simulated to finish under</small></div>
+    <p class="chance-note" style="grid-column:1 / -1;">${pushes ? `${pushProbability}% of simulations land exactly on the line and are treated as a push. ` : ''}Fair decimal odds from 10,000 rating-based simulations; no bookmaker margin.</p>`;
+}
+function updateMatchTotalOdds(value) {
+  const results = document.getElementById('match-total-odds');
+  if (!results || !currentPreviewOdds) return;
+  const line = Number(value);
+  if (value === '' || !Number.isFinite(line) || line < 0.5 || line > 301.5) {
+    results.innerHTML = '<p class="chance-note" style="grid-column:1 / -1;">Enter a total-points line between 0.5 and 301.5.</p>';
+    return;
+  }
+  results.innerHTML = renderTotalPointsOdds(currentPreviewOdds, line);
 }
 function renderPreviewDetails(home, away) {
-  const chances = estimateWinChances(home, away);
-  const chancesMarkup = chances
-    ? `<div class="content-card"><div class="card-title">Winning chances</div><div class="chance-summary"><div class="chance-labels"><span>${escapeHtml(home)}<strong>${chances.home}%</strong></span><span>${escapeHtml(away)}<strong>${chances.away}%</strong></span></div><div class="chance-bar" role="img" aria-label="${escapeHtml(home)} ${chances.home}%, ${escapeHtml(away)} ${chances.away}%"><span class="chance-home" style="width:${chances.home}%"></span><span class="chance-away" style="width:${chances.away}%"></span></div><p class="chance-note">Estimated from the PSL6 team ratings and match simulation; not a guarantee.</p></div></div>`
-    : '<div class="content-card"><div class="card-title">Winning chances</div><div class="no-data">Win chances are unavailable because team rating data is missing.</div></div>';
-  return `${chancesMarkup}
+  currentPreviewOdds = estimateMatchOdds(home, away);
+  const homePercent = currentPreviewOdds ? Math.round(currentPreviewOdds.homeWins / currentPreviewOdds.simulations * 100) : 0;
+  const awayPercent = 100 - homePercent;
+  const defaultLine = currentPreviewOdds ? getDefaultTotalPointsLine(currentPreviewOdds) : 0.5;
+  const oddsMarkup = currentPreviewOdds
+    ? `<div class="content-card"><div class="card-title">Match odds calculator</div><div class="chance-summary"><div class="chance-labels"><span>${escapeHtml(home)}<strong>${homePercent}%</strong></span><span>${escapeHtml(away)}<strong>${awayPercent}%</strong></span></div><div class="chance-bar" role="img" aria-label="${escapeHtml(home)} ${homePercent}%, ${escapeHtml(away)} ${awayPercent}%"><span class="chance-home" style="width:${homePercent}%"></span><span class="chance-away" style="width:${awayPercent}%"></span></div></div><div class="match-odds-grid"><div class="match-odds-option"><span class="match-odds-label">${escapeHtml(home)} to win</span><strong class="match-odds-value">${fairDecimalOdds(currentPreviewOdds.homeWins, currentPreviewOdds.simulations)}</strong><small class="match-odds-probability">${homePercent}% simulated win chance</small></div><div class="match-odds-option"><span class="match-odds-label">${escapeHtml(away)} to win</span><strong class="match-odds-value">${fairDecimalOdds(currentPreviewOdds.simulations - currentPreviewOdds.homeWins, currentPreviewOdds.simulations)}</strong><small class="match-odds-probability">${awayPercent}% simulated win chance</small></div></div><div class="total-points-calculator"><label class="total-points-line" for="match-points-line">Total match points line<input id="match-points-line" type="number" min="0.5" max="301.5" step="0.5" value="${defaultLine.toFixed(1)}" oninput="updateMatchTotalOdds(this.value)"></label><div id="match-total-odds" class="match-odds-grid">${renderTotalPointsOdds(currentPreviewOdds, defaultLine)}</div></div><p class="chance-note" style="padding:0 1rem 1rem;">Model estimates use PSL6 team ratings and the match simulation; they are not bookmaker odds or a guarantee.</p></div>`
+    : '<div class="content-card"><div class="card-title">Match odds calculator</div><div class="no-data">Odds are unavailable because team rating data is missing.</div></div>';
+  return `${oddsMarkup}
     <section class="content-card preview-details"><div class="card-title">Squad players</div><div class="preview-team-grid">${renderPlayersPanel(home)}${renderPlayersPanel(away)}</div><p class="preview-caption">Squad information is not a confirmed match lineup.</p></section>`;
 }
 function syncFormTooltipLayout() {
